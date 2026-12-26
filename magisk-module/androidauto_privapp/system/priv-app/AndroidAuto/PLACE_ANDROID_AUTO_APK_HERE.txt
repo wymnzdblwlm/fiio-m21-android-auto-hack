@@ -1,0 +1,4 @@
+Place the Android Auto arm64-v8a APK (renamed to AndroidAuto.apk) in this directory
+before zipping and flashing the Magisk module on your FiiO M21.
+
+This repository does not redistribute Google's proprietary Android Auto APK.

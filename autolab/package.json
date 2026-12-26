@@ -1,0 +1,13 @@
+{
+  "name": "android-auto-headunit",
+  "version": "1.0.0",
+  "description": "Windows Android Auto Head Unit (Car Unit) Simulator & Protocol Debugger",
+  "main": "src/server/app.js",
+  "scripts": {
+    "start": "node src/server/app.js",
+    "test": "node --test tests/protocol.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

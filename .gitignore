@@ -1,0 +1,11 @@
+# Downloaded Google binaries (fetched via scripts/setup-tools.ps1)
+autolab/tools/
+autolab/certs/
+
+# Proprietary APKs & build artifacts
+*.apk
+*.zip
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

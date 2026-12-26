@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoLab — Android Auto Head Unit &amp; Protocol Debugger</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Connection & Status Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-title">AutoLab</div>
+          <div class="brand-sub">Android Auto Head Unit &amp; Debugger</div>
+        </div>
+      </div>
+
+      <div class="conn-controls">
+        <select id="modeSelect" title="Connection Mode">
+          <option value="client">ADB / TCP Client (DHU)</option>
+          <option value="server">TCP Server (Listen)</option>
+          <option value="mock">Built-in Mock Phone</option>
+        </select>
+        <input id="hostInput" type="text" value="127.0.0.1" placeholder="Host" title="Target or Bind Host" />
+        <input id="portInput" type="number" value="5277" min="1" max="65535" title="AAP TCP Port" />
+        <button id="connectBtn" class="btn btn-primary">Connect</button>
+        <button id="adbForwardBtn" class="btn btn-secondary" title="Run adb forward tcp:5277 tcp:5277">ADB Forward</button>
+      </div>
+
+      <div class="status-cluster">
+        <span id="statePill" class="pill pill-idle">DISCONNECTED</span>
+        <span id="latencyBadge" class="metric-badge" title="Ping Round-Trip Latency">RTT: -- ms</span>
+        <button id="exportBtn" class="btn btn-ghost" title="Export captured packets as JSON">Export JSON</button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Left: Virtual Car Head Unit -->
+      <section class="headunit-pane">
+        <div class="pane-header">
+          <div class="pane-title">Virtual Car Display</div>
+          <div class="display-options">
+            <select id="resSelect" title="Advertised Display Resolution">
+              <option value="480p">800x480 (480p)</option>
+              <option value="720p" selected>1280x720 (720p)</option>
+              <option value="1080p">1920x1080 (1080p)</option>
+            </select>
+            <select id="fpsSelect" title="Advertised Frame Rate">
+              <option value="30" selected>30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+            <button id="audioToggleBtn" class="btn btn-sm btn-secondary" title="Toggle WebAudio PCM Playback">Audio: ON</button>
+          </div>
+        </div>
+
+        <div class="screen-bezel">
+          <div class="screen-wrapper" id="screenWrapper">
+            <canvas id="huCanvas" width="1280" height="720"></canvas>
+            <div id="touchLayer" class="touch-layer"></div>
+            <div id="screenOverlay" class="screen-overlay">
+              <div class="overlay-card">
+                <div class="overlay-title" id="overlayTitle">Head Unit Standby</div>
+                <div class="overlay-desc" id="overlayDesc">
+                  Connect your Android phone via <code>adb forward tcp:5277 tcp:5277</code> or choose <strong>Built-in Mock Phone</strong> to test the full Android Auto TLS + Protobuf handshake.
+                </div>
+                <div class="overlay-meta" id="overlayMeta"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Steering Wheel / Car Hardware Controls -->
+        <div class="hw-controls">
+          <div class="hw-group">
+            <button class="hw-btn" data-keycode="3" data-label="HOME" title="Home (Keycode 3)">Home</button>
+            <button class="hw-btn" data-keycode="4" data-label="BACK" title="Back (Keycode 4)">Back</button>
+            <button class="hw-btn hw-accent" data-keycode="84" data-label="VOICE" title="Voice Assistant (Keycode 84)">Voice</button>
+          </div>
+          <div class="hw-group">
+            <button class="hw-btn" data-keycode="88" data-label="PREV" title="Previous Track (88)">Prev</button>
+            <button class="hw-btn" data-keycode="85" data-label="PLAY_PAUSE" title="Play / Pause (85)">Play/Pause</button>
+            <button class="hw-btn" data-keycode="87" data-label="NEXT" title="Next Track (87)">Next</button>
+          </div>
+          <div class="hw-group">
+            <button class="hw-btn" data-keycode="5" data-label="CALL" title="Answer Call (5)">Call</button>
+            <button class="hw-btn" data-keycode="6" data-label="END_CALL" title="End Call (6)">End</button>
+          </div>
+          <div class="hw-group">
+            <button class="hw-btn" id="quickNightBtn" title="Toggle Night Mode Sensor">Day</button>
+            <button class="hw-btn" id="quickDriveBtn" title="Toggle Parked / Moving Sensor">Parked</button>
+            <button class="hw-btn" id="manualPingBtn" title="Send AAP Ping Request">Ping</button>
+          </div>
+        </div>
+
+        <!-- Live System Log Strip -->
+        <div class="syslog-box">
+          <div class="syslog-header">
+            <span>System &amp; ADB Log</span>
+            <button id="checkAdbBtn" class="btn btn-xs btn-ghost">Check ADB Devices</button>
+          </div>
+          <div id="syslogList" class="syslog-list"></div>
+        </div>
+      </section>
+
+      <!-- Right: Protocol Debugger & Inspector -->
+      <section class="debugger-pane">
+        <div class="tabs">
+          <button class="tab active" data-tab="packets">Packet Trace</button>
+          <button class="tab" data-tab="channels">Channels &amp; Stats</button>
+          <button class="tab" data-tab="sensors">Sensors &amp; Injector</button>
+          <button class="tab" data-tab="setup">Phone Setup</button>
+        </div>
+
+        <!-- Tab 1: Packet Trace -->
+        <div class="tab-panel active" id="tab-packets">
+          <div class="trace-toolbar">
+            <input id="filterInput" type="text" placeholder="Filter msg name, channel, hex..." />
+            <select id="dirFilter">
+              <option value="ALL">All Dir</option>
+              <option value="TX">TX (HU &rarr; Phone)</option>
+              <option value="RX">RX (Phone &rarr; HU)</option>
+            </select>
+            <select id="chFilter">
+              <option value="ALL">All Channels</option>
+              <option value="0">0: Control</option>
+              <option value="1">1: Input</option>
+              <option value="2">2: Sensor</option>
+              <option value="3">3: Video</option>
+              <option value="4">4: Media Audio</option>
+              <option value="5">5: Speech Audio</option>
+              <option value="6">6: System Audio</option>
+            </select>
+            <button id="pauseTraceBtn" class="btn btn-sm btn-secondary">Pause</button>
+            <button id="clearTraceBtn" class="btn btn-sm btn-ghost">Clear</button>
+          </div>
+
+          <div class="packet-table-wrap">
+            <table class="packet-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Time</th>
+                  <th>Dir</th>
+                  <th>Ch</th>
+                  <th>Message</th>
+                  <th>Bytes</th>
+                  <th>Summary</th>
+                </tr>
+              </thead>
+              <tbody id="packetTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="inspector-drawer">
+            <div class="inspector-header">
+              <span id="inspectorTitle">Select a packet to inspect decoded Protobuf &amp; Hex</span>
+              <span id="inspectorFlags" class="inspector-flags"></span>
+            </div>
+            <div class="inspector-split">
+              <div class="inspector-col">
+                <div class="inspector-label">Decoded Protobuf Fields</div>
+                <pre id="inspectorProto" class="code-box">—</pre>
+              </div>
+              <div class="inspector-col">
+                <div class="inspector-label">Raw Payload Hex / ASCII</div>
+                <pre id="inspectorHex" class="code-box">—</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Channels & Stats -->
+        <div class="tab-panel" id="tab-channels">
+          <div class="stats-grid" id="statsGrid"></div>
+          <div class="section-heading">AAP Logical Channels</div>
+          <table class="channel-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Service</th>
+                <th>Open</th>
+                <th>Setup</th>
+                <th>Streaming</th>
+                <th>RX</th>
+                <th>TX</th>
+                <th>RX Bytes</th>
+              </tr>
+            </thead>
+            <tbody id="channelTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: Sensors & Raw Frame Injector -->
+        <div class="tab-panel" id="tab-sensors">
+          <div class="card">
+            <div class="card-title">Vehicle Telemetry &amp; Sensor Simulation</div>
+            <div class="form-grid">
+              <label class="toggle-row">
+                <span>Night Mode (Headlights)</span>
+                <input type="checkbox" id="sensorNightCheck" />
+              </label>
+              <label class="toggle-row">
+                <span>Parking Brake Engaged</span>
+                <input type="checkbox" id="sensorBrakeCheck" checked />
+              </label>
+              <label class="field-row">
+                <span>Driving Status</span>
+                <select id="sensorDriveSelect">
+                  <option value="0">0 — Unrestricted (Parked)</option>
+                  <option value="31">31 — Fully Restricted (Moving)</option>
+                </select>
+              </label>
+              <label class="field-row">
+                <span>Vehicle Speed: <strong id="speedVal">0</strong> km/h</span>
+                <input type="range" id="sensorSpeedRange" min="0" max="180" value="0" />
+              </label>
+              <div class="gps-row">
+                <label>Lat <input type="number" id="gpsLat" step="0.0001" value="37.4220" /></label>
+                <label>Lon <input type="number" id="gpsLon" step="0.0001" value="-122.0840" /></label>
+                <button id="sendGpsBtn" class="btn btn-sm btn-secondary">Send GPS</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Raw AAP Frame Injector</div>
+            <div class="injector-grid">
+              <label>Channel ID <input type="number" id="injChannel" value="0" min="0" max="255" /></label>
+              <label>Msg ID (hex) <input type="text" id="injMsgId" value="000b" /></label>
+              <label class="inline-check"><input type="checkbox" id="injControl" /> Control Flag</label>
+              <label class="inline-check"><input type="checkbox" id="injEncrypted" checked /> Encrypted</label>
+            </div>
+            <label class="block-label">
+              Body Payload (Hex bytes, optional)
+              <textarea id="injHexBody" rows="3" placeholder="e.g. 08 d2 09"></textarea>
+            </label>
+            <button id="injectFrameBtn" class="btn btn-primary btn-sm">Inject AAP Frame</button>
+          </div>
+        </div>
+
+        <!-- Tab 4: Phone Setup Guide -->
+        <div class="tab-panel" id="tab-setup">
+          <div class="card guide-card">
+            <div class="card-title">Connecting Your Personal Android Phone (USB / ADB)</div>
+            <ol class="guide-steps">
+              <li>On your Android phone, open <strong>Settings &rarr; Connected devices &rarr; Connection preferences &rarr; Android Auto</strong> (or open the Android Auto app).</li>
+              <li>Scroll to <strong>Version</strong> at the bottom and tap it <strong>10 times</strong> to unlock Developer Settings.</li>
+              <li>Tap the <strong>&vellip;</strong> menu in the top-right &rarr; <strong>Developer settings</strong>.</li>
+              <li>Enable <strong>Unknown sources</strong> (optional, for testing custom apps), then tap <strong>&vellip; &rarr; Start head unit server</strong>.</li>
+              <li>Connect your phone to this Windows PC via USB with <strong>USB Debugging</strong> enabled.</li>
+              <li>Click <strong>ADB Forward</strong> in the top toolbar (runs <code>adb forward tcp:5277 tcp:5277</code>).</li>
+              <li>Select <strong>ADB / TCP Client (DHU)</strong> targeting <code>127.0.0.1:5277</code> and click <strong>Connect</strong>.</li>
+            </ol>
+          </div>
+          <div class="card guide-card">
+            <div class="card-title">TLS Certificates &amp; Compatibility Notes</div>
+            <p class="guide-note">
+              AutoLab automatically generates a self-signed RSA-2048 X.509 certificate in <code>certs/headunit.crt</code> &amp; <code>certs/headunit.key</code>.
+              If your Android phone's Android Auto version enforces Google's Head Unit CA chain, you can drop your own PEM cert &amp; key into <code>certs/headunit.crt</code> and <code>certs/headunit.key</code> and restart the app.
+            </p>
+            <div id="certInfoBox" class="code-box" style="margin-top:8px;">Loading cert info...</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
